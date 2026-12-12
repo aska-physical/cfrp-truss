@@ -36,6 +36,57 @@ python3 verify.py
 
 Checks all ACI 440.2R section-equilibrium equations, $45^\circ$ shear-stitch capacities, Cole EIS separability metrics, and *12 must-fail controls** (SymPy symbolic cracked-section identity + ULS + `§10.2.8` serviceability + `§10.2.9` creep-rupture checks) against [`results/certificate.json`](results/certificate.json).
 
+## Multi-bay stability and stock orders
+
+The [stability checker](buckling.py) and [shop planner](fabrication.py) use integers or `Fraction` values. They supplement the section, anchor and sensing checks above. Run `make check` with Python 3.12, SymPy 1.14, NumPy 2 and a C11 compiler on Linux. `make test` runs both Python suites in three isolated modes and the optimized and sanitized C tests. `make sweep` prints both comparisons as JSON. Set `PYTHON` to select an interpreter.
+
+```python
+from fractions import Fraction
+from buckling import Bay, check_spans, energy
+from fabrication import Shop
+
+bay = Bay(pitch=500, depth=100, axial=10000, joint=100,
+          anchors=(Fraction(2500, 3),) * 3)
+span = check_spans(bay, 101000, "periodic")
+two = span.spans[1]
+print(two.inertia, two.critical_ratio, two.witness)
+print(energy(bay, 2, 101000, two.witness, "periodic"))  # -48 N·mm
+
+# Two nominal two-bay tendons with 2 mm deducted per tendon for fittings.
+length = 2 * 3 * bay.pitch - 2
+shop = Shop(stock=6000, pitch=6000, anchor_pack=4, prices=(24000, 2750, 4200))
+decision = shop.check([length, length], [1, 1], 2, 6)
+print(decision.status, decision.delta_cost)  # HOLD_AMBIGUOUS, 24000 cents
+for order in (decision.spec_a, decision.spec_b):
+    print(order.lengths, order.kerf, order.counts, order.plan.patterns)
+```
+
+### What the stability certificate covers
+
+A separately guided tendon transfers thrust $T$ to a compressed return chord. Each repeating bay has three equal panels of pitch $p$, with one transverse displacement per station. Two opposed elastic webs of depth $h$ and individual axial stiffness $k$ project to $w=2kh^2/(p^2+h^2)$. Condensing support slip in series with the webs gives $r_i=wa_i/(w+a_i)$ for the three repeating anchor stiffnesses $a_i$. Given panel shear stiffness $j$ and the first-difference matrix $D$,
+
+$$K_{\rm mat}=\operatorname{diag}(r)+jD^\top D,\qquad K_{\rm geo}=-(T/p)D^\top D.$$
+
+Use mm, N and N/mm. The negative term comes from compression in the chord. A tendon moving with the chord would require its own geometric stiffness. This reduced model tests local tangent stability about equilibrium. Predicting a nonlinear snap-through path, material damage or field capacity requires additional analysis. See the [truss tangent derivation](https://people.wallawalla.edu/~louie.yaw/Co-rotational_docs/2Dcorot_truss.pdf) and [limits of eigenvalue buckling analysis](https://docs.software.vt.edu/abaqusv2026/English/SIMACAEANLRefMap/simaanl-c-postbuckling.htm).
+
+* `pinned` fixes only the two outer displacements of a continuous span. `periodic` identifies the ends to test repeating modes. A perfectly alternating pattern closes only on an even number of these three-panel bays.
+* Exact congruence gives inertia in positive, zero, negative order. A zero mode blocks acceptance. A negative mode yields an integer vector that can be replayed by summing spring and link energies with `energy`. Increasing thrust subtracts a positive semidefinite matrix. Integer leading minors bracket the first loss of positive definiteness in $T/k$ to less than $10^{-9}$ mm, or the result is exact.
+* In the example $r_i=400$ N/mm and $T/k=10.1$ mm. The periodic one- and three-bay cells pass. The two- and four-bay cells have $T_{\rm crit}/k=10$ mm. Alternating $+1,-1$ mm gives $u^\top Ku=-48,-96$ N·mm respectively. With pinned ends only the four-bay span fails.
+
+### What can change a purchase
+
+The [Kantorovich assignment model](https://www.sciencedirect.com/science/article/pii/S0377221702001248) minimizes the number of identical bars for one profile and stock length at a time. Each bar with $m$ pieces uses $m-1$ kerfs. Adding one kerf to every piece and to bar capacity implements this rule exactly. Total waste includes kerf and offcut. The model assumes no end trim, splice overlap, minimum tail length or reuse between jobs. Specify any fixed allowances before calling it.
+
+The shop cuts each tendon at a fixed splice pitch, keeping a positive tail. Each junction takes one coupler. Each segment uses two wedge ends, purchased in whole packs. Prices and counts are ordered as bars, couplers, kits. Python searches residual capacities and returns patterns and exact percent waste. [C11](stock.h) uses integer ticks, a lower-bound check and an exact subset table when necessary. Both accept at most 24 pieces after splitting. Run separate orders for different profiles or stock sizes.
+
+Longer tendons can only extend a tail or add segments. Shortening the upper plan and reducing kerf preserves feasibility. Thus two opposite corners bound all three counts on the independent closed tolerance box. Equal counts give `CERTIFIED_INVARIANT` even if waste changes. For `HOLD_AMBIGUOUS`, the lower corner and the lexicographically first corner attaining the upper counts give the full cost difference. Lowering any remaining changed coordinate loses that worst bill of materials. This minimality applies to endpoint choices, in drawing order then kerf. Either structural instability or purchasing ambiguity warrants a separate hold.
+
+### Reproducible comparisons
+
+[The structural sweep](truss_sweep.py) selects 500 synthetic single-bay passes, including the example above. At each prestress it checks the reference section at 175/91 kN·m service moments, shear at 382 kN·m factored demand, distributed and end anchors, and [Volkersen peak-row load sharing](studies/volkersen-anchor-audit). The reference beam stays fixed while the transverse bracing varies. NumPy independently assembles the incidence matrices and checks inertia and critical loads. CPU time covers eight exact certificates per design.
+
+[The shop sweep](manufacturing_sweep.py) checks 500 synthetic orders on 6 m and 12 m stock, including splice and pack thresholds, ±2 mm and ±1/8 inch tolerances, and 2–6 mm kerfs. An independent exact-cover solver checks every mixed corner and repeats the comparison at nominal lengths to isolate kerf. Throughput includes the Python-to-C call. These deliberately selected cases measure checker behavior, without estimating field failure rates.
+
 ## `aska-physical` Ecosystem & Upstream Lineage
 
 | Repository | Role in Physical Stack | Upstream `Foundation-0` Lineage |
