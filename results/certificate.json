@@ -339,17 +339,56 @@
     }
   },
   "beam_benchmark_SI": {
-    "cfrp_mass_reduction_at_higher_capacity_pct": 50.0,
+    "cfrp_mass_reduction_at_higher_capacity_than_1.2mm_plate_pct": 50.0,
     "flat_ebr_240mm2_eps_fd": 0.003538,
     "flat_ebr_240mm2_fiber_utilization_pct": 17.24,
+    "flat_ebr_240mm2_layouts": {
+      "100mm_2x1.2mm_as_given": {
+        "eps_fd": 0.003538,
+        "gain_over_unstrengthened_pct": 0.81,
+        "phi_Mn_kNm": 277.078,
+        "truss_120mm2_over_this_pct": 35.53,
+        "truss_240mm2_over_this_pct": 56.44
+      },
+      "200mm_1x1.2mm": {
+        "eps_fd": 0.005004,
+        "gain_over_unstrengthened_pct": 25.67,
+        "phi_Mn_kNm": 345.382,
+        "truss_120mm2_over_this_pct": 8.72,
+        "truss_240mm2_over_this_pct": 25.5
+      },
+      "300mm_1x0.8mm_full_soffit": {
+        "eps_fd": 0.006129,
+        "gain_over_unstrengthened_pct": 40.77,
+        "phi_Mn_kNm": 386.905,
+        "truss_120mm2_over_this_pct": -2.94,
+        "truss_240mm2_over_this_pct": 12.03
+      }
+    },
     "flat_ebr_240mm2_phi_Mn_kNm": 277.078,
-    "moment_gain_over_flat_ebr_same_area_pct": 77.34,
     "truss_anchored_120mm2_phi_Mn_kNm": 375.514,
     "truss_anchored_240mm2_fiber_utilization_pct": 43.24,
+    "truss_anchored_240mm2_phi_Mn_at_590mm_bar_depth_kNm": 427.299,
     "truss_anchored_240mm2_phi_Mn_kNm": 433.451,
-    "unstrengthened_phi_Mn_kNm": 74.898
+    "unstrengthened_phi_Mn_kNm": 274.84
   },
-  "certificate_version": "0.3.1",
+  "certificate_version": "0.3.2",
+  "laminate_coupon_basis": {
+    "Ef_MPa": 185000.0,
+    "eps_fu_design": 0.01729,
+    "ff_creep_limit_0.55ffu_MPa": 1807.85,
+    "ff_service_260kNm_prestressed_MPa": 771.071,
+    "ffu_design_MPa": 3287.0,
+    "flat_ebr_100mm_2x1.2mm_fiber_utilization_pct": 21.05,
+    "flat_ebr_100mm_2x1.2mm_phi_Mn_kNm": 278.582,
+    "flat_ebr_200mm_1x1.2mm_phi_Mn_kNm": 347.468,
+    "flat_ebr_300mm_1x0.8mm_phi_Mn_kNm": 384.017,
+    "rule_of_mixtures_eps_fu_design": 0.02052,
+    "rule_of_mixtures_ffu_design_MPa": 4018.7,
+    "truss_anchored_120mm2_phi_Mn_kNm": 371.86,
+    "truss_anchored_240mm2_fiber_utilization_pct": 52.37,
+    "truss_anchored_240mm2_phi_Mn_kNm": 428.791
+  },
   "must_fail_controls": [
     {
       "control": "ebr_strain_exceeds_0.9_eps_fu_cap",
@@ -409,6 +448,18 @@
     },
     {
       "control": "class88_14x8mm_end_group_passes_brittle_17.5.3_interaction",
+      "rejected": true
+    },
+    {
+      "control": "zero_carbon_beam_is_stopped_by_a_cfrp_strain_limit",
+      "rejected": true
+    },
+    {
+      "control": "stacked_100mm_plate_is_the_best_240mm2_bonded_layout",
+      "rejected": true
+    },
+    {
+      "control": "half_mass_truss_beats_every_240mm2_bonded_layout",
       "rejected": true
     }
   ],
