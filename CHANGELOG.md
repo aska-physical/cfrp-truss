@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.3.2] - 2026-12-22
+### Fixed
+- **Unstrengthened baseline (`solve_rc_cfrp_beam`):** `unstrengthened_phi_Mn_kNm` was `74.898`; it is `274.84`. The solver applied the CFRP strain limit (`0.001`) even with `Af = 0`, so the section stopped before the steel yielded. By hand: `a = 70.59 mm`, `M_n = 305.36 kN·m`, `phi = 0.90`, `phi*M_n = 274.83 kN·m`. The limit now applies only when there is CFRP, and `Af < 0` is rejected. Results with CFRP are unchanged.
+- **Comparison with bonded plate:** removed `moment_gain_over_flat_ebr_same_area_pct` (`+77.34%`), which was measured from the wrong baseline. `flat_ebr_240mm2_layouts` now compares design moments against three layouts of the same `240 mm²`: `+56.44%` over the stacked `100 mm` plate, `+25.50%` over two `100 x 1.2 mm` plates side by side, `+12.03%` over a `300 x 0.8 mm` full-soffit sheet. The `120 mm²` kit beats the first two and loses to the third by `2.94%`, so `cfrp_mass_reduction_at_higher_capacity_pct` is renamed `cfrp_mass_reduction_at_higher_capacity_than_1.2mm_plate_pct`.
+- README and HANDOFF now say that the `0.70 eps_fu` limit applies to near-surface bars with or without stitches, so these gains are over bonded plate and are not credited to the stitches.
+- **Material basis disclosed:** `eps_fu = 2.05%` is `0.95 * 7000/324000` from the fiber row of the T1100G data sheet. New `laminate_coupon_basis` repeats the moment and serviceability checks on Toray's 60% laminate coupon values (`3,460 MPa`, `185 GPa`, `1.82%`).
+- README: `cfrp-masts` row now says 3.32x by volume, 1.39x by length.
+### Added
+- 3 must-fail controls (`18` total) and 2 tests, including the hand calculation of the bare beam.
+
 ## [0.3.1] - 2026-11-25
 ### Fixed
 - **Bar-axis crack-plane transverse shear (`evaluate_aci318_ch17_anchor_group`):** Removed the legacy `V_guil = 0.0` bypass for `theta_deg < 89.0` and enforced two distinct, unmixed free bodies: (A) concrete anchorage axial tie `T_ult = F_horiz / (cos(theta) + mu*sin(theta)) <= phi_T_bar` (zero shank shear) and (B) direct crack-plane dowel resolution `(N_bar, V_bar) = (F_horiz*cos(theta), F_horiz*sin(theta))` (`N_bar^2 + V_bar^2 = F_horiz^2`) with `ACI 318-19 §17.5.3` brittle strength reduction factors (`phi_N = 0.65, phi_V = 0.60`), `R17.8` `5/3` tension-shear interaction (`<= 1.0`), and `§17.8.3` trilinear interaction (`<= 1.2`) across every embedment angle `theta in (0, 90]`.
@@ -21,5 +31,5 @@
 ## [0.1.0] - 2026-11-14
 ### Added
 - Initialized `aska-physical/cfrp-truss` baseline (`README.md`, `HANDOFF.md`, `CHANGELOG.md`, `verify.py`, `results/certificate.json`).
-- Implemented deterministic SI `ACI 440.2R-17/-23` flexural equilibrium solver comparing unanchored EBR flat strips against NSM + $45^\circ$ truss-stitched T1100G CFRP retrofit kits (`+77.34%` moment gain at equal area; higher capacity at `50%` lower CFRP mass).
+- Implemented deterministic SI `ACI 440.2R-17/-23` flexural equilibrium solver comparing unanchored EBR flat strips against NSM + $45^\circ$ truss-stitched T1100G CFRP retrofit kits (`+77.34%` moment gain at equal area, withdrawn in `0.3.2`; higher capacity at `50%` lower CFRP mass).
 - Added $45^\circ$ shear-stitch resistance check (`eps_fv <= 0.004`) and 4-wire Cole EIS strain/moisture/debonding separability verification with 5 must-fail controls.

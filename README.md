@@ -1,6 +1,6 @@
 # cfrp-truss
 
-**Truss-Anchored, Self-Sensing CFRP Concrete & Column Retrofit Kits (`v0.3.1`).**
+**Truss-Anchored, Self-Sensing CFRP Concrete & Column Retrofit Kits (`v0.3.2`).**
 
 Combines the ACI 440.2R-17/-23 beam mechanics of [`aska-physical/cfrp-strengthening`](https://github.com/aska-physical/cfrp-strengthening), the $45^\circ$ tension-tie truss mechanics of [`aska-physical/fibral-rigidity`](https://github.com/aska-physical/fibral-rigidity), and the multi-frequency Cole dispersion model of [`aska-physical/impedence-analyzers`](https://github.com/aska-physical/impedence-analyzers) (`Foundation-0/nhanes-bioimpedance`).
 
@@ -10,13 +10,23 @@ Externally bonded (EBR) flat carbon plates and wet-layup fabrics (such as [Sika 
 
 $$\varepsilon_{fd,\text{EBR}} = 0.41 \sqrt{\frac{f'_c}{n E_f t_f}} \le 0.9\,\varepsilon_{fu}.$$
 
-On a standard $300 \times 600\text{ mm}$ RC beam ($f'_c = 35\text{ MPa}$) retrofitted with 2 plies ($240\text{ mm}^2$) of unidirectional [Torayca T1100G](https://www.toraycma.com/wp-content/uploads/T1100G-Data-Sheet.pdf) CFRP ($E_f = 195.8\text{ GPa}, \varepsilon_{fu} = 2.05\%$ after $C_E = 0.95$), `verify.py` proves that IC debonding caps $\varepsilon_{fd}$ at **$0.003538$ ($17.24\%$ of fiber capacity)**—stranding $82.76\%$ of the carbon fiber.
+On a standard $300 \times 600\text{ mm}$ RC beam ($f'_c = 35\text{ MPa}$) retrofitted with 2 stacked plies, `100 mm` wide and `2 x 1.2 mm` thick ($240\text{ mm}^2$), of unidirectional [Torayca T1100G](https://www.toraycma.com/wp-content/uploads/T1100G-Data-Sheet.pdf) CFRP ($E_f = 195.8\text{ GPa}, \varepsilon_{fu} = 2.05\%$ after $C_E = 0.95$), this formula caps $\varepsilon_{fd}$ at **$0.003538$ ($17.24\%$ of design rupture strain)**, leaving $82.76\%$ unused. The cap depends on thickness, so this stacked layout is a poor one: the same area spread wider and thinner does better (table below).
+
+The `2.05%` is a rule-of-mixtures figure: $0.95 \times 7000/324000$, the fiber's own strength over modulus. The fiber's listed strain at failure is `2.2%` in the linked data sheet (rev. 11/24/2025) and `2.0%` in [Toray's 2020 manual](https://www.toraycma.com/wp-content/uploads/Torayca-Technical-Manual_4-28-2020.pdf). Toray's laminate coupons at 60% fiber fall lower: `3,460 MPa`, `185 GPa`, `1.82%` (lot averages, not guaranteed minimums). On that basis $\varepsilon_{fu} = 1.73\%$, the plate above reaches $21.05\%$ of it, the moments below move by at most `1.1%`, and the CFRP creep-rupture limit drops from `2,210` to `1,808 MPa`, with both serviceability envelopes still passing (`laminate_coupon_basis` in the certificate). The dowel sizing was not redone on that basis.
 
 ## Verified Product Architecture & Market Superiority
 
 1. **NSM + $45^\circ$ Truss-Stitched Mechanical Anchorage:** Routing pultruded T1100G longitudinal chords into near-surface grooves locked by $45^\circ$ dual-cartridge-epoxy carbon shear-stitch dowels (anchored into the stirrup core) suppresses cover-peel debonding (`ACI 440.2R-23 §10.1.1` NSM regime $\varepsilon_{fd} = 0.70\,\varepsilon_{fu}$, [FDOT Anchorage Report](https://fdotwww.blob.core.windows.net/sitefinity/docs/default-source/research/reports/fdot-bea90-rpt.pdf?sfvrsn=a5e367be_8)):
-   - **50% less carbon fiber, higher strength:** A `120 mm²` truss-anchored kit achieves **$\phi M_n = 375.51\text{ kN}\cdot\text{m}$**, beating a `240 mm²` flat EBR plate (**$277.08\text{ kN}\cdot\text{m}$**) while cutting carbon mass in half.
-   - **+77.34% higher flexural gain at equal fiber area (`240 mm²`):** Reaches **$\phi M_n = 433.45\text{ kN}\cdot\text{m}$** ($43.24\%$ fiber utilization, governed by concrete crushing ductility rather than premature peel).
+   - **`12%` to `56%` more design moment at equal fiber area (`240 mm²`), depending on how the bonded plate is laid out:** the kit reaches **$\phi M_n = 433.45\text{ kN}\cdot\text{m}$** ($43.24\%$ of design rupture strain, governed by concrete crushing). The bare beam has $\phi M_n = 274.84\text{ kN}\cdot\text{m}$.
+
+     | `240 mm²` bonded plate | $\varepsilon_{fd}$ | $\phi M_n$ (kN·m) | Over the bare beam | `240 mm²` truss kit over it | `120 mm²` truss kit over it |
+     | :--- | ---: | ---: | ---: | ---: | ---: |
+     | `100 mm` wide, `2 x 1.2 mm` (as given) | 0.003538 | 277.08 | +0.8% | +56.4% | +35.5% |
+     | `200 mm` wide, `1 x 1.2 mm` (two [standard 100 x 1.2 mm plates](https://gbr.sika.com/dms/getdocument.get/02772e0b-de83-3f22-8d08-71f4352432ce/SikaCarboDurS_en_GB_(09-2017)_5_1.pdf) side by side) | 0.005004 | 345.38 | +25.7% | **+25.5%** | +8.7% |
+     | `300 mm` wide, `0.8 mm` (whole soffit, not a stock plate; upper bound) | 0.006129 | 386.91 | +40.8% | **+12.0%** | -2.9% |
+
+     The as-given plate adds almost no design moment because $\phi$ falls from `0.90` to `0.748` as steel strain drops. The kit's moment is computed at the soffit depth (`600 mm`), like the plate's; at the `590 mm` bar depth and `0.00047` initial strain used in the serviceability checks it is `427.30 kN·m`, or `+10.4%` over the whole-soffit plate. No plate here has U-wraps or end anchors, which could narrow the gap. The solver has no anchor term: the kit's moments assume the bars stay bonded up to concrete crushing, which relies on the Class 8.8 steel stitches in item 3 (bare carbon ones fail there). ACI 440.2R gives near-surface bars in general the $0.70\,\varepsilon_{fu}$ limit and does not tie it to stitches ([thesis quoting the 2008 edition](https://etd.auburn.edu//bitstream/10415/1736/1/Jeffrey%20Kyle%20Alexy%20thesis.pdf), Eq. 2-4), so ordinary near-surface bars without stitches get the same calculated moments. The table shows what the near-surface position is worth over bonded plate, not what the stitches add in bending. The case for the stitches is the shear-flow check in item 3, where the groove alone is overstressed (`4.07` against `2.66 MPa`).
+   - **Half the carbon, for a limited comparison:** A `120 mm²` truss-anchored kit reaches **$\phi M_n = 375.51\text{ kN}\cdot\text{m}$**. That beats `240 mm²` of `1.2 mm` plate in either layout, but not `240 mm²` spread thin over the whole soffit. Dowels are not counted.
    - **Simultaneous $+177.2\text{ kN}$ shear strengthening:** The $45^\circ$ stitches add $V_f = 177.22\text{ kN}$ at the strict `ACI 440.2R §11.4.1.2` aggregate-interlock cap ($\varepsilon_{fv} \le 0.004$).
 2. **Cracked-Section Serviceability & Pre-Stressed Truss Relief (`ACI 440.2R-17 §10.2.8–10.2.9`, Issue #1):**
    - Solves exact coupled cracked-section equilibrium accounting for initial dead-load soffit strain $\varepsilon_{bi} = 0.00047$ ($M_{DL} = 55\text{ kN}\cdot\text{m}, c_{k,0} = 160.75\text{ mm}$) across four code gates: total concrete stress $f_{c,s} \le 0.60 f'_c$ ($21.0\text{ MPa}$), sustained concrete stress $f_{c,\text{sus}} \le 0.45 f'_c$ ($15.75\text{ MPa}$), steel stress $f_{s,s} \le 0.80 f_y$ ($336.0\text{ MPa}$), and CFRP creep-rupture stress $f_{f,s} \le 0.55 f_{fu}$ ($2210.31\text{ MPa}$).
@@ -35,7 +45,7 @@ On a standard $300 \times 600\text{ mm}$ RC beam ($f'_c = 35\text{ MPa}$) retrof
 python3 verify.py
 ```
 
-Checks all ACI 440.2R section-equilibrium equations, $45^\circ$ shear-stitch capacities, bar-axis crack-plane ILSS & single-counted pad-friction anchorage checks, Cole EIS separability metrics, and **15 must-fail controls** (5 SymPy symbolic identities + ULS + `§10.2.8` serviceability + `§10.2.9` creep-rupture + `ACI 318M-19 Ch. 17` checks) against [`results/certificate.json`](results/certificate.json).
+Checks all ACI 440.2R section-equilibrium equations, $45^\circ$ shear-stitch capacities, bar-axis crack-plane ILSS & single-counted pad-friction anchorage checks, Cole EIS separability metrics, and **18 must-fail controls** (5 SymPy symbolic identities + ULS + `§10.2.8` serviceability + `§10.2.9` creep-rupture + `ACI 318M-19 Ch. 17` checks) against [`results/certificate.json`](results/certificate.json).
 
 ## `aska-physical` Ecosystem & Upstream Lineage
 
@@ -44,7 +54,7 @@ Checks all ACI 440.2R section-equilibrium equations, $45^\circ$ shear-stitch cap
 | [`aska-physical/fibral-rigidity`](https://github.com/aska-physical/fibral-rigidity) | Continuum CFRP truss homogenization, area-grading (`alpha_K* = 2*sqrt(2)`, `alpha_E* = 2*sqrt(6)/3`), and 45-deg pore-tie theory | [`Foundation-0/incentre-lattices`](https://github.com/Foundation-0/incentre-lattices) |
 | [`aska-physical/cfrp-strengthening`](https://github.com/aska-physical/cfrp-strengthening) | Step-by-step re-runnable ACI 440.2R concrete beam strengthening baseline | [`Foundation-0/cfrp-strengthening`](https://github.com/Foundation-0/cfrp-strengthening) |
 | [`aska-physical/cfrp-truss`](https://github.com/aska-physical/cfrp-truss) | Truss-anchored NSM + 45-deg shear-stitched, self-sensing CFRP beam/column retrofit kits | `cfrp-strengthening` + `fibral-rigidity` + `nhanes-bioimpedance` |
-| [`aska-physical/cfrp-masts`](https://github.com/aska-physical/cfrp-masts) | Snap-locked 3.32x-compacting deployable CFRP booms, telecom towers, and solar masts | `incentre-lattices` + `fibral-rigidity` + [`Foundation-0/rigid-realizations`](https://github.com/Foundation-0/rigid-realizations) |
+| [`aska-physical/cfrp-masts`](https://github.com/aska-physical/cfrp-masts) | Snap-locked deployable CFRP booms (3.32x by volume, 1.39x by length), telecom towers, and solar masts | `incentre-lattices` + `fibral-rigidity` + [`Foundation-0/rigid-realizations`](https://github.com/Foundation-0/rigid-realizations) |
 | [`aska-physical/venturi-collars`](https://github.com/aska-physical/venturi-collars) | Battery-free aeroelastic M55J/PCB-coil Venturi collars for VAV HVAC & industrial ducts | [`Foundation-0/ductricity`](https://github.com/Foundation-0/ductricity) + [`Foundation-0/thermal-capture`](https://github.com/Foundation-0/thermal-capture) |
 | [`aska-physical/impedence-analyzers`](https://github.com/aska-physical/impedence-analyzers) | Artifact-rejecting 7-frequency Cole EIS analyzers for structural NDT & clinical BIA | [`Foundation-0/nhanes-bioimpedance`](https://github.com/Foundation-0/nhanes-bioimpedance) + [`Foundation-0/point-charges`](https://github.com/Foundation-0/point-charges) |
 

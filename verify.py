@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Deterministic ACI 440.2R-17/-23 ULS + Serviceability (§10.2.8) + Creep (§10.2.9)
-+ ACI 318M-19 Ch. 17 45-deg Dowel/Epoxy Sizing + Bar-Axis ILSS Shear + Cole EIS verifier (v0.3.1)."""
++ ACI 318M-19 Ch. 17 45-deg Dowel/Epoxy Sizing + Bar-Axis ILSS Shear + Cole EIS verifier (v0.3.2)."""
 
 from __future__ import annotations
 import argparse, cmath, errno, hmac, json, math, os, secrets, stat, sys, threading
@@ -497,11 +497,14 @@ def solve_rc_cfrp_beam(
     ):
         require_finite(val, nm)
     require(fc_MPa > 0.0 and b_mm > 0.0 and d_mm > 0.0 and h_mm > 0.0, "beam geometry/strength inputs must be > 0")
+    require(Af_mm2 >= 0.0, f"Af_mm2 must be >= 0 (got {Af_mm2})")
     eps_cu = 0.003
     beta1 = finite_clamp(0.85 - 0.05 * (fc_MPa - 28.0) / 7.0, 0.65, 0.85, "beta1")
 
     def force_residual(c_mm: float) -> tuple[float, float, float, float]:
-        eps_fe = finite_min(eps_fd_cap, eps_cu * (h_mm - c_mm) / c_mm - eps_bi, "eps_fe")
+        eps_fe = eps_cu * (h_mm - c_mm) / c_mm - eps_bi
+        if Af_mm2 > 0.0:  # the CFRP strain limit ends the section only when there is CFRP to debond
+            eps_fe = finite_min(eps_fd_cap, eps_fe, "eps_fe")
         eps_c = (eps_fe + eps_bi) * c_mm / (h_mm - c_mm)
         eps_s = (eps_fe + eps_bi) * (d_mm - c_mm) / (h_mm - c_mm)
         fs = finite_min(fy_MPa, Es_MPa * eps_s, "fs")
@@ -524,6 +527,8 @@ def solve_rc_cfrp_beam(
             hi = mid
     c_sol = 0.5 * (lo + hi)
     _, eps_s, eps_fe, b1 = force_residual(c_sol)
+    if Af_mm2 == 0.0:
+        eps_fe = 0.0
     fs = finite_min(fy_MPa, Es_MPa * eps_s, "fs")
     ff = Ef_MPa * eps_fe
     Mn_s = As_mm2 * fs * (d_mm - 0.5 * b1 * c_sol) * 1e-6
@@ -853,6 +858,8 @@ def cole_bondline_eis(freqs_Hz: list[float], R_inf: float, R0: float, tau_s: flo
 
 def run_verification() -> dict[str, Any]:
     require(verify_symbolic_identities(), "symbolic identities verification returned falsy")
+    # Rule-of-mixtures laminate at 60% fiber volume from the T1100G fiber row (7000 MPa, 324 GPa) and a 3.5 GPa resin,
+    # so eps_fu = 0.95 * 7000/324000. The data sheet's own 60% laminate coupons are lower; see laminate_coupon_basis below.
     Ef, ffu = 195800.0, 0.95 * 4230.25
     eps_fu = ffu / Ef
 
@@ -867,6 +874,23 @@ def run_verification() -> dict[str, Any]:
         truss_120["phi_Mn_kNm"] > ebr_240["phi_Mn_kNm"],
         f"half-mass truss capacity ({truss_120['phi_Mn_kNm']}) must exceed double-mass EBR ({ebr_240['phi_Mn_kNm']})",
     )
+    # Same 240 mm^2 bonded plate in three layouts. Eq. 10.1.1 depends on n*tf, so spreading the plate raises eps_fd.
+    # 200 x 1.2 mm is two stock 100 x 1.2 mm plates side by side; 300 x 0.8 mm covers the whole soffit (upper bound).
+    ebr_layouts = {}
+    for name, n_plies, tf in (("100mm_2x1.2mm_as_given", 2, 1.2), ("200mm_1x1.2mm", 1, 1.2), ("300mm_1x0.8mm_full_soffit", 1, 0.8)):
+        e_fd = aci440_ebr_debonding_strain(35.0, n_plies, Ef, tf, eps_fu)
+        m_ebr = solve_rc_cfrp_beam(300.0, 520.0, 600.0, 35.0, 1500.0, 420.0, 200000.0, 240.0, Ef, e_fd)["phi_Mn_kNm"]
+        ebr_layouts[name] = {
+            "eps_fd": round(e_fd, 6),
+            "phi_Mn_kNm": m_ebr,
+            "gain_over_unstrengthened_pct": round(100.0 * (m_ebr / base["phi_Mn_kNm"] - 1.0), 2),
+            "truss_240mm2_over_this_pct": round(100.0 * (truss_240["phi_Mn_kNm"] / m_ebr - 1.0), 2),
+            "truss_120mm2_over_this_pct": round(100.0 * (truss_120["phi_Mn_kNm"] / m_ebr - 1.0), 2),
+        }
+    ebr_as_given, ebr_wide, ebr_full = ebr_layouts.values()
+    # Closed-form rectangular-stress-block check of the bare beam (steel yields, eps_s > 0.005, phi = 0.90, beta1 = 0.80).
+    a_bare = 1500.0 * 420.0 / (0.85 * 35.0 * 300.0)
+    phi_Mn_bare_closed = 0.90 * 1500.0 * 420.0 * (520.0 - 0.5 * a_bare) * 1e-6
 
     init_s = solve_unstrengthened_cracked_eps_bi(55.0, 300.0, 520.0, 590.0, 35.0, 1500.0, 200000.0)
     ebi = init_s["eps_bi"]
@@ -875,6 +899,17 @@ def run_verification() -> dict[str, Any]:
     s_ov_pr = solve_cracked_serviceability(260.0, 165.0, 300.0, 520.0, 590.0, 35.0, 1500.0, 420.0, 200000.0, 240.0, Ef, ffu, ebi, 0.0032)
     s_z_ebi = solve_cracked_serviceability(175.0, 91.0, 300.0, 520.0, 590.0, 35.0, 1500.0, 420.0, 200000.0, 240.0, Ef, ffu, 0.0)
     s_cr_f = solve_cracked_serviceability(260.0, 165.0, 300.0, 520.0, 420.0, 35.0, 1500.0, 420.0, 200000.0, 240.0, Ef, ffu, ebi, 0.0115)
+
+    truss_240_df590 = solve_rc_cfrp_beam(300.0, 520.0, 590.0, 35.0, 1500.0, 420.0, 200000.0, 240.0, Ef, 0.70 * eps_fu, eps_bi=ebi)
+
+    # Same checks on the T1100G data sheet's 60% laminate coupon means: 3460 MPa, 185 GPa, 1.82% (ASTM D3039).
+    E_cp, ffu_cp, eps_fu_cp = 185000.0, 0.95 * 3460.0, 0.95 * 0.0182
+    sec = (300.0, 520.0, 600.0, 35.0, 1500.0, 420.0, 200000.0)
+    cp_ebr = [solve_rc_cfrp_beam(*sec, 240.0, E_cp, aci440_ebr_debonding_strain(35.0, n, E_cp, tf, eps_fu_cp)) for n, tf in ((2, 1.2), (1, 1.2), (1, 0.8))]
+    cp_240 = solve_rc_cfrp_beam(*sec, 240.0, E_cp, 0.70 * eps_fu_cp)
+    cp_120 = solve_rc_cfrp_beam(*sec, 120.0, E_cp, 0.70 * eps_fu_cp)
+    cp_des = solve_cracked_serviceability(175.0, 91.0, 300.0, 520.0, 590.0, 35.0, 1500.0, 420.0, 200000.0, 240.0, E_cp, ffu_cp, ebi)
+    cp_pr = solve_cracked_serviceability(260.0, 165.0, 300.0, 520.0, 590.0, 35.0, 1500.0, 420.0, 200000.0, 240.0, E_cp, ffu_cp, ebi, 0.0032)
 
     fd_sf = solve_chord_shear_flow_fd(481.61, 2000.0, 40, 300.0, 520.0, 590.0, 35.0, 1500.0, 420.0, 200000.0, 240.0, Ef, ebi, 0.0032)
     F_ex = fd_sf["qf_excess_carried_by_stitches_N_per_mm"] * 150.0 * 1e-3
@@ -935,9 +970,14 @@ def run_verification() -> dict[str, Any]:
         {"control": "bare_45deg_cfrp_dowel_survives_crack_plane_ilss_shear", "rejected": (not e_8_bare_cfrp["gates"]["dowel_material_strength_and_interaction"]) and (not dist_bare_cfrp["gates"]["dowel_material_strength_and_interaction"]) and e_8_bare_cfrp["V_bar_transverse_kN"] > 4.0 * e_8_bare_cfrp["phi_V_bar_shear_cap_kN"]},
         {"control": "v030_12x8mm_end_group_passes_ch17_interaction_without_double_counted_friction", "rejected": (not e_8_bare_cfrp["gates"]["tension_shear_interaction_17.8"]) and e_8_bare_cfrp["interaction_5_3"] > 1.0},
         {"control": "class88_14x8mm_end_group_passes_brittle_17.5.3_interaction", "rejected": (not e_14_steel_f["gates"]["dowel_material_strength_and_interaction"]) and e_14_steel_f["dowel_material_interaction_5_3"] > 1.0 and e_14_steel_f["dowel_material_interaction_trilinear"] > 1.2},
+        {"control": "zero_carbon_beam_is_stopped_by_a_cfrp_strain_limit", "rejected": base["eps_s"] > 0.005 and abs(base["phi_Mn_kNm"] / phi_Mn_bare_closed - 1.0) < 1e-3},
+        {"control": "stacked_100mm_plate_is_the_best_240mm2_bonded_layout", "rejected": ebr_as_given["phi_Mn_kNm"] < ebr_wide["phi_Mn_kNm"] < ebr_full["phi_Mn_kNm"]},
+        {"control": "half_mass_truss_beats_every_240mm2_bonded_layout", "rejected": ebr_wide["truss_120mm2_over_this_pct"] > 0.0 > ebr_full["truss_120mm2_over_this_pct"]},
     ]
     require(s_des["all_serviceability_gates_pass"], "design serviceability envelope failed")
     require(s_ov_pr["all_serviceability_gates_pass"], "prestressed overload serviceability envelope failed")
+    require(cp_des["all_serviceability_gates_pass"] and cp_pr["all_serviceability_gates_pass"], "coupon-basis serviceability envelope failed")
+    require(cp_240["phi_Mn_kNm"] > cp_ebr[2]["phi_Mn_kNm"], "coupon-basis truss capacity must exceed the full-soffit plate")
     require(dist_steel_ok["all_ch17_gates_pass"], "Class 8.8 distributed stitch pair failed ACI 318 Ch. 17 gates")
     require(e_16_steel_ok["all_ch17_gates_pass"], "Class 8.8 16x8mm end anchor group failed ACI 318 Ch. 17 gates")
     failed_controls = [c["control"] for c in controls if not c["rejected"]]
@@ -945,7 +985,7 @@ def run_verification() -> dict[str, Any]:
 
     return {
         "repository": "aska-physical/cfrp-truss",
-        "certificate_version": "0.3.1",
+        "certificate_version": "0.3.2",
         "beam_benchmark_SI": {
             "unstrengthened_phi_Mn_kNm": base["phi_Mn_kNm"],
             "flat_ebr_240mm2_eps_fd": round(eps_ebr, 6),
@@ -954,8 +994,25 @@ def run_verification() -> dict[str, Any]:
             "truss_anchored_120mm2_phi_Mn_kNm": truss_120["phi_Mn_kNm"],
             "truss_anchored_240mm2_fiber_utilization_pct": round(tr_u, 2),
             "truss_anchored_240mm2_phi_Mn_kNm": truss_240["phi_Mn_kNm"],
-            "cfrp_mass_reduction_at_higher_capacity_pct": 50.0,
-            "moment_gain_over_flat_ebr_same_area_pct": round(100.0 * (truss_240["phi_Mn_kNm"] - ebr_240["phi_Mn_kNm"]) / (ebr_240["phi_Mn_kNm"] - base["phi_Mn_kNm"]), 2),
+            "truss_anchored_240mm2_phi_Mn_at_590mm_bar_depth_kNm": truss_240_df590["phi_Mn_kNm"],
+            "cfrp_mass_reduction_at_higher_capacity_than_1.2mm_plate_pct": 50.0,
+            "flat_ebr_240mm2_layouts": ebr_layouts,
+        },
+        "laminate_coupon_basis": {
+            "Ef_MPa": E_cp,
+            "eps_fu_design": round(eps_fu_cp, 5),
+            "ffu_design_MPa": round(ffu_cp, 1),
+            "rule_of_mixtures_eps_fu_design": round(eps_fu, 5),
+            "rule_of_mixtures_ffu_design_MPa": round(ffu, 1),
+            "flat_ebr_100mm_2x1.2mm_fiber_utilization_pct": round(100.0 * cp_ebr[0]["eps_fe"] / eps_fu_cp, 2),
+            "flat_ebr_100mm_2x1.2mm_phi_Mn_kNm": cp_ebr[0]["phi_Mn_kNm"],
+            "flat_ebr_200mm_1x1.2mm_phi_Mn_kNm": cp_ebr[1]["phi_Mn_kNm"],
+            "flat_ebr_300mm_1x0.8mm_phi_Mn_kNm": cp_ebr[2]["phi_Mn_kNm"],
+            "truss_anchored_120mm2_phi_Mn_kNm": cp_120["phi_Mn_kNm"],
+            "truss_anchored_240mm2_fiber_utilization_pct": round(100.0 * cp_240["eps_fe"] / eps_fu_cp, 2),
+            "truss_anchored_240mm2_phi_Mn_kNm": cp_240["phi_Mn_kNm"],
+            "ff_creep_limit_0.55ffu_MPa": cp_pr["ff_creep_limit_0.55ffu_MPa"],
+            "ff_service_260kNm_prestressed_MPa": cp_pr["ff_service_MPa"],
         },
         "serviceability_and_creep_checks_issue_1": {
             "initial_dead_load_55kNm": init_s,
@@ -1001,7 +1058,7 @@ def main() -> int:
         print(f"[FAIL] results/certificate.json mismatch or missing: {reason_v}", file=sys.stderr)
         return 1
     n_controls = len(cert["must_fail_controls"])
-    print(f"[PASS] cfrp-truss v0.3.1 ULS + Serviceability + Creep + ACI 318 Ch.17 Dowel/Epoxy + Bar-Axis ILSS + EIS ({n_controls}/{n_controls} controls): OK")
+    print(f"[PASS] cfrp-truss v0.3.2 ULS + Serviceability + Creep + ACI 318 Ch.17 Dowel/Epoxy + Bar-Axis ILSS + EIS ({n_controls}/{n_controls} controls): OK")
     return 0
 
 

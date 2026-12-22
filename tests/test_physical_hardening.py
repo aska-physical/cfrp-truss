@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Zero-bare-assert R5 physical hardening regression tests for aska-physical/cfrp-truss (v0.3.1).
+"""Zero-bare-assert R5 physical hardening regression tests for aska-physical/cfrp-truss (v0.3.2).
 
 Verifies:
   1. Bar-axis crack-plane transverse shear V_bar = F_horiz * sin(theta) is enforced continuously at
@@ -12,6 +12,7 @@ Verifies:
      Class 8.8 steel stitches with programmatically tied dual-cartridge epoxy sizing (32 end dowels).
   4. Fail-closed validation of theta_deg, pad_friction_coeff, horizontal loads, phi_N_bar/phi_V_bar,
      and material limits, plus zero bare assert statements across verify.py and this suite.
+  5. The zero-carbon beam against a hand calculation, and the bonded-plate comparison across layouts (v0.3.2).
 """
 
 from __future__ import annotations
@@ -166,9 +167,55 @@ class TestCfrpTrussPhysicalHardening(unittest.TestCase):
         self.assertAlmostEqual(ch17["dual_cartridge_epoxy_6m_beam"]["total_mixed_epoxy_mL"], 2421.3, places=1)
         self.assertEqual(ch17["dual_cartridge_epoxy_6m_beam"]["dual_cartridges_per_6m_beam"], 5)
 
-        # 5. All 15 must-fail controls are live and rejected
-        self.assertEqual(len(cert["must_fail_controls"]), 15)
+        # 5. All 18 must-fail controls are live and rejected
+        self.assertEqual(len(cert["must_fail_controls"]), 18)
         self.assertTrue(all(c["rejected"] for c in cert["must_fail_controls"]))
+
+    def test_zero_carbon_beam_matches_hand_calculation(self) -> None:
+        # a = As*fy/(0.85*fc*b), c = a/0.80, phi*Mn = 0.90*As*fy*(d - a/2) = 274.83 kN.m, steel strain 0.0147.
+        a = 1500.0 * 420.0 / (0.85 * 35.0 * 300.0)
+        hand = 0.90 * 1500.0 * 420.0 * (520.0 - 0.5 * a) * 1e-6
+        self.assertAlmostEqual(hand, 274.83, places=2)
+        beam = (300.0, 520.0, 600.0, 35.0, 1500.0, 420.0, 200000.0)
+        # With no carbon the strain limit passed in must not change the answer.
+        for cap in (1e-4, 0.001, 0.0035, 0.02):
+            bare = verify.solve_rc_cfrp_beam(*beam, 0.0, 195800.0, cap, eps_bi=0.0)
+            self.assertLess(abs(bare["phi_Mn_kNm"] / hand - 1.0), 1e-3)
+            self.assertAlmostEqual(bare["eps_s"], 0.003 * (520.0 - a / 0.80) / (a / 0.80), places=4)
+            self.assertEqual((bare["phi"], bare["eps_fe"], bare["ff_MPa"]), (0.9, 0.0, 0.0))
+        # A sliver of carbon with a non-governing limit must join the zero-carbon answer.
+        sliver = verify.solve_rc_cfrp_beam(*beam, 1e-3, 195800.0, 0.05, eps_bi=0.0)
+        self.assertLess(abs(sliver["phi_Mn_kNm"] / hand - 1.0), 0.01)
+        with self.assertRaises(ValueError):
+            verify.solve_rc_cfrp_beam(*beam, -1.0, 195800.0, 0.01)
+        cert = verify.run_verification()
+        self.assertLess(abs(cert["beam_benchmark_SI"]["unstrengthened_phi_Mn_kNm"] - hand), 0.05)
+
+    def test_bonded_plate_layouts_and_coupon_basis(self) -> None:
+        cert = verify.run_verification()
+        bench = cert["beam_benchmark_SI"]
+        layouts = bench["flat_ebr_240mm2_layouts"]
+        for name, nt, phi_mn in (
+            ("100mm_2x1.2mm_as_given", 2.4, 277.08), ("200mm_1x1.2mm", 1.2, 345.38), ("300mm_1x0.8mm_full_soffit", 0.8, 386.91),
+        ):
+            row = layouts[name]
+            self.assertAlmostEqual(row["eps_fd"], 0.41 * math.sqrt(35.0 / (195800.0 * nt)), places=6)
+            self.assertAlmostEqual(row["phi_Mn_kNm"], phi_mn, delta=0.01)
+            self.assertAlmostEqual(row["truss_240mm2_over_this_pct"], 100.0 * (433.451 / row["phi_Mn_kNm"] - 1.0), places=2)
+            self.assertAlmostEqual(row["truss_120mm2_over_this_pct"], 100.0 * (375.514 / row["phi_Mn_kNm"] - 1.0), places=2)
+        self.assertEqual(layouts["100mm_2x1.2mm_as_given"]["phi_Mn_kNm"], bench["flat_ebr_240mm2_phi_Mn_kNm"])
+        self.assertLess(layouts["300mm_1x0.8mm_full_soffit"]["truss_120mm2_over_this_pct"], 0.0)
+        cp = cert["laminate_coupon_basis"]
+        self.assertLess(cp["ffu_design_MPa"], cp["rule_of_mixtures_ffu_design_MPa"])
+        self.assertLess(cp["eps_fu_design"], cp["rule_of_mixtures_eps_fu_design"])
+        self.assertGreater(cp["truss_anchored_240mm2_phi_Mn_kNm"], cp["flat_ebr_300mm_1x0.8mm_phi_Mn_kNm"])
+        for coupon_key, rom in (
+            ("flat_ebr_100mm_2x1.2mm_phi_Mn_kNm", 277.078), ("flat_ebr_200mm_1x1.2mm_phi_Mn_kNm", 345.382),
+            ("flat_ebr_300mm_1x0.8mm_phi_Mn_kNm", 386.905), ("truss_anchored_240mm2_phi_Mn_kNm", 433.451),
+            ("truss_anchored_120mm2_phi_Mn_kNm", 375.514),
+        ):
+            self.assertLess(abs(cp[coupon_key] / rom - 1.0), 0.011)  # README: "at most 1.1%"
+        self.assertLess(cp["ff_service_260kNm_prestressed_MPa"], cp["ff_creep_limit_0.55ffu_MPa"])
 
     def test_domain_and_material_guards_fail_closed(self) -> None:
         base_args = [12, 2, 220.0, 140.0, 200.0, 300.0, 8.0, 230.0, 45.0, 35.0, 9.4, 13.5, 180.0, 150.0, True]
